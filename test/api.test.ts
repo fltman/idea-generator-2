@@ -1,7 +1,7 @@
 // The whole HTTP API against an in-memory database and a fake LLM.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer, type Server } from 'node:http';
+import { createServer, request, type Server } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -364,6 +364,31 @@ test('templates: four defaults, editable, the last one stays', async () => {
   const all = (await api('GET', '/api/templates')).data.templates;
   for (const t of all.slice(0, -1)) assert.equal((await api('DELETE', `/api/templates/${t.id}`)).status, 200);
   assert.equal((await api('DELETE', `/api/templates/${all.at(-1).id}`)).data.code, 'last_template');
+});
+
+test('only this server\'s own pages may call it: foreign Host (DNS rebinding) and foreign Origin (cross-site) get 403', async () => {
+  const port = new URL(base).port;
+  // fetch() will not send a forged Host, so these go through node:http.
+  const raw = (headers: Record<string, string>, method = 'GET', path = '/api/boards') =>
+    new Promise<number>((done, fail) => {
+      request({ host: '127.0.0.1', port, path, method, headers }, (res) => { res.resume(); done(res.statusCode!); }).on('error', fail).end();
+    });
+  for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `LOCALHOST:${port}`, `[::1]:${port}`]) assert.equal(await raw({ host }), 200, host);
+  for (const host of [`evil.example:${port}`, 'evil.example', `localhost.evil.example:${port}`, `127.0.0.1.evil.example:${port}`]) {
+    assert.equal(await raw({ host }), 403, host);
+    assert.equal(await raw({ host }, 'GET', '/'), 403, `${host}, static`);
+  }
+
+  const boards = repo.listBoards().length;
+  const post = (origin: string) =>
+    fetch(`${base}/api/boards`, { method: 'POST', headers: { 'Content-Type': 'text/plain', Origin: origin }, body: '{"lang":"sv"}' });
+  for (const origin of ['https://evil.example', `http://evil.example:${port}`, 'null', 'http://127.0.0.1']) {
+    const res = await post(origin);
+    assert.equal(res.status, 403, origin);
+    assert.equal((await res.json()).code, 'forbidden');
+  }
+  assert.equal(repo.listBoards().length, boards, 'nothing was created');
+  assert.equal((await post(base)).status, 200, 'the app\'s own origin passes');
 });
 
 test('static files, path traversal, unknown routes', async () => {

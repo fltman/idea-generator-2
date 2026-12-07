@@ -4,8 +4,8 @@ Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules.
 
 ## Commands
 
-- `npm start` – server on http://localhost:8300 (`PORT`, `HOST`, `DB_FILE` override)
-- `npm test` – 50 tests (`node --test`), fake LLM and fake provider servers, no network
+- `npm start` – server on http://localhost:8300 (`PORT`, `HOST`, `DB_FILE`, `ALLOWED_HOSTS` override)
+- `npm test` – 51 tests (`node --test`), fake LLM and fake provider servers, no network
 - `npm run calibrate [-- --model provider:model]` – real judge against weak and strong reference ideas. It costs money. **Re-run it whenever the judge's prompt, schema or model changes.**
 
 ## Layout
@@ -33,6 +33,7 @@ Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules.
 - **Anthropic native: send no `temperature`.** API version 2026-10-21 rejects it. Use effort `low`. The SDK sends the key as a Bearer token.
 - **OpenRouter: send `reasoning:{enabled:false}`** and retry without it on a 400 that mentions reasoning (some models insist on reasoning).
 - **X scout:** a lead is kept only if its URL is in the search engine's `url_citation` annotations. Never trust a URL the model wrote. Only OpenRouter (Grok) can search X.
+- **Every request is checked for `Host` and `Origin`** (`refused()` in `app.ts`). There is no login, so this is what keeps other web pages out: a `Host` that is not a loopback name (DNS rebinding) or an `Origin` that is not the server itself (cross-site) gets 403. Reached by another name, such as a LAN address with `HOST=0.0.0.0`, the server needs that name in `ALLOWED_HOSTS` (comma-separated).
 - **App settings live in the browser's localStorage.** The server holds them in memory, and the SSE `hello` tells the browser to push them again after a restart. Board configuration lives in the DB.
 - **Dollar limits only see providers that report cost** (OpenRouter `usage.cost`, Anthropic via the price table). A limit of 0 means free models only.
 - **Text goes into the DOM as text nodes, never `innerHTML`** (`dom.js`). Ideas are written by models and by visitors.

@@ -18,7 +18,15 @@ export type Runtime = {
   received(): boolean;
 };
 
-type Deps = { repo: Repo; engine: Engine; autopilot: Autopilot; runtime: Runtime; publicDir: string };
+type Deps = {
+  repo: Repo; engine: Engine; autopilot: Autopilot; runtime: Runtime; publicDir: string;
+  /** Extra host names to answer to, besides loopback (for `HOST=0.0.0.0`, port forwards and proxies). */
+  allowedHosts?: string[];
+};
+
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+/** `Host` or `Origin` host without its port, lower-cased: "LocalHost:8300" → "localhost", "[::1]:8300" → "[::1]". */
+const hostName = (host: string) => host.trim().toLowerCase().replace(/:\d+$/, '');
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -162,8 +170,28 @@ export function reportMarkdown(r: ReturnType<Repo['report']>, lang: 'sv' | 'en')
   return out.join('\n');
 }
 
-export function createHandler({ repo, engine, autopilot, runtime, publicDir }: Deps) {
+export function createHandler({ repo, engine, autopilot, runtime, publicDir, allowedHosts = [] }: Deps) {
   const root = resolve(publicDir);
+  const hosts = new Set([...LOOPBACK_HOSTS, ...allowedHosts.map(hostName).filter(Boolean)]);
+
+  /**
+   * There is no login, so the browser is the only gatekeeper. Two ways past it are closed here:
+   * - DNS rebinding: a foreign domain that resolves to 127.0.0.1 is same-origin with this server,
+   *   but its requests still carry the foreign name in `Host`.
+   * - Cross-site requests: a page elsewhere can POST here without reading the answer, but the
+   *   browser names that page in `Origin`.
+   * Returns the reason a request is refused, or null.
+   */
+  function refused(req: IncomingMessage): string | null {
+    const host = req.headers.host ?? '';
+    if (!hosts.has(hostName(host))) return 'Forbidden host';
+    const origin = req.headers.origin;
+    if (origin === undefined) return null;
+    try {
+      if (new URL(origin).host.toLowerCase() === host.trim().toLowerCase()) return null;
+    } catch {}
+    return 'Forbidden origin';
+  }
 
   function providerStatus() {
     const s = runtime.get();
@@ -323,6 +351,8 @@ export function createHandler({ repo, engine, autopilot, runtime, publicDir }: D
 
   return async function handler(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://localhost');
+    const why = refused(req);
+    if (why) return send(res, 403, { error: why, code: 'forbidden' });
     try {
       if (!url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Method not allowed' });
