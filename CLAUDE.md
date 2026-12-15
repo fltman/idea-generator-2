@@ -57,6 +57,11 @@ Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules.
   - strong ideas: mean 9.7
   - run-to-run spread 1
   - about 2–3 s per call; reported cost about $0.004 per judgement, drawn from the plan's limits, not billed
+- **`claude-code:claude-opus-5-5` judge** (2026-12-15, Max plan) passes, with a wider gap than Sonnet:
+  - weak ideas: mean 4.8, max 5
+  - strong ideas: mean 9.8, none gold
+  - run-to-run spread 1
+  - about 4 s per call; reported cost about $0.012–0.018 per judgement, so a $1 board limit stops the autopilot after roughly 15–20 steps
 - **`ollama:qwen3:8b` as judge FAILS calibration:**
   - gave bronze to "Solpaneler på taken"
   - gave gold to 5 of 10 strong runs
