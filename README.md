@@ -29,6 +29,7 @@ Each board has a **goal** that every step works toward. Seed it with a thought, 
   - *Summary*: themes, strongest ideas, gaps and next steps for one board.
   - *Dashboard*: keyword trends across boards, with sparklines and drill-down.
   - *Report*: totals, cross-board conclusions, every project with its start command, and one card per board. Exports to Markdown.
+  - *Board export*: Markdown, or PDF. The PDF is a print view in the board's own language (ranking, then every idea with its scores, verdict, keywords and parents) that the browser's print dialog saves as PDF.
 - **Exhibition mode.** Fullscreen, the camera follows new ideas, and visitors type seeds. It runs together with automatic mode.
 - **Providers per role.** Every role has its own model, written `provider:model`. The roles are distill, branch, cross, judge, summary, research scout, X scout and project brief.
   - **Hosted:** OpenRouter, Anthropic (official SDK) and OpenAI.
@@ -44,7 +45,7 @@ Needs Node 25 or newer, which runs TypeScript directly. There is no build step.
 ```bash
 npm install          # one dependency: @anthropic-ai/sdk
 npm start            # http://localhost:8300
-npm test             # 62 tests, fake LLM, no network
+npm test             # 63 tests, fake LLM, no network
 npm run calibrate    # real judge vs. reference ideas (~$0.07); -- --model ollama:qwen3:8b for others
 ```
 

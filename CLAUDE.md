@@ -5,7 +5,7 @@ Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules.
 ## Commands
 
 - `npm start` – server on http://localhost:8300 (`PORT`, `HOST`, `DB_FILE`, `ALLOWED_HOSTS` override)
-- `npm test` – 62 tests (`node --test`), fake LLM and fake provider servers, no network
+- `npm test` – 63 tests (`node --test`), fake LLM and fake provider servers, no network
 - `npm run calibrate [-- --model provider:model]` – real judge against weak and strong reference ideas. It costs money. **Re-run it whenever the judge's prompt, schema or model changes.**
 
 ## Layout
@@ -21,7 +21,7 @@ Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules.
 - `server/leads.ts` – the X and research scouts.
 - `server/project.ts` – Claude Code folders.
 - `server/db.ts` – SQLite (`node:sqlite`), plus `report()` and `dashboard()` queries.
-- `server/app.ts` – HTTP, SSE (`/api/boards/:id/events`) and Markdown exports.
+- `server/app.ts` – HTTP, SSE (`/api/boards/:id/events`), Markdown exports and the printable board page (`boardHtml()`, `/api/boards/:id/export.html`) that the browser saves as PDF. It is built as a string, so every value goes through `esc()`.
 - `public/js/score.js` and `public/js/evolve.js` – pure modules shared by the server, browser and tests.
 - `public/js/graph.js` – the canvas.
 - `public/js/app.js` – the main app.
