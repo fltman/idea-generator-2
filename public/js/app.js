@@ -866,7 +866,22 @@ function onOpenIdea(boardId, ideaId) {
   });
 }
 
-async function exportBoard() {
+function exportBoard() {
+  if (!S.board) return;
+  const id = S.board.id;
+  const dlg = dialog('dlg', t('export'), [
+    h('p', {}, t('exportPdfNote')),
+  ], [
+    h('button', { class: 'btn', type: 'button', onclick: () => { dlg.close(); exportMarkdown(); } }, t('exportMd')),
+    h('button', {
+      class: 'btn primary', type: 'button',
+      // A print view in the board's own language; the browser's print dialog saves it as PDF.
+      onclick: () => { dlg.close(); window.open(`/api/boards/${id}/export.html?print=1`, '_blank'); },
+    }, t('exportPdf')),
+  ]);
+}
+
+async function exportMarkdown() {
   try {
     const md = await api('GET', `/api/boards/${S.board.id}/export.md?lang=${getLang()}`);
     const a = h('a', { href: URL.createObjectURL(new Blob([md], { type: 'text/markdown' })), download: `${S.board.title.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}.md` });
