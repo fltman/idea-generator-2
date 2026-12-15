@@ -5,7 +5,7 @@ Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules.
 ## Commands
 
 - `npm start` – server on http://localhost:8300 (`PORT`, `HOST`, `DB_FILE`, `ALLOWED_HOSTS` override)
-- `npm test` – 56 tests (`node --test`), fake LLM and fake provider servers, no network
+- `npm test` – 62 tests (`node --test`), fake LLM and fake provider servers, no network
 - `npm run calibrate [-- --model provider:model]` – real judge against weak and strong reference ideas. It costs money. **Re-run it whenever the judge's prompt, schema or model changes.**
 
 ## Layout
@@ -13,6 +13,7 @@ Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules.
 - `server/providers.ts` – `provider:model` routing.
   - Ollama uses the native `/api/chat` with `think:false` and `format:schema`.
   - Anthropic uses the official SDK with `output_config.format`.
+  - Claude Code (`claude-code:<model>`) runs `claude -p` with `--json-schema`, prompt on stdin, in an empty temp folder.
   - Everything else is OpenAI-compatible.
 - `server/llm.ts` – every prompt, including the judge (`JUDGE_SYSTEM`). Each function takes `model`.
 - `server/engine.ts` – every operation, the background judge queue (max 3) and the per-board event bus.
@@ -36,6 +37,7 @@ Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules.
 - **Every request is checked for `Host` and `Origin`** (`refused()` in `app.ts`). There is no login, so this is what keeps other web pages out: a `Host` that is not a loopback name (DNS rebinding) or an `Origin` that is not the server itself (cross-site) gets 403. Reached by another name, such as a LAN address with `HOST=0.0.0.0`, the server needs that name in `ALLOWED_HOSTS` (comma-separated).
 - **App settings live in the browser's localStorage.** The server holds them in memory, and the SSE `hello` tells the browser to push them again after a restart. Board configuration lives in the DB.
 - **Dollar limits only see providers that report cost** (OpenRouter `usage.cost`, Anthropic via the price table). A limit of 0 means free models only.
+- **Claude Code runs with nothing switched on** (`claudeCodeArgs()` in `providers.ts`): `--tools ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--setting-sources ""`, hooks off. Idea text comes from models and visitors, so the CLI must never be able to read files or run commands. `ANTHROPIC_API_KEY` is removed from its environment so it uses the signed-in account. `--bare` cannot be used: it skips the keychain, so the CLI is not signed in. `CLAUDE_CODE_BIN` points tests at a fake.
 - **The autopilot pauses on stagnation** (`stagnation()` in `evolve.js`, board setting `stopWhenStagnant`, on by default): the latest 8 bred ideas since the last seed or guest score no higher on average than the 8 before and set no new best. It reads the jury's own scores, so it means the jury sees no progress. A paused step calls no model.
 - **Expand and combine see their parents' jury verdicts** (`fmtParent()` in `llm.ts`) and are told to answer the named weakness. This changes generation only; the judge's prompt is untouched, so it needs no new calibration run.
 - **The daily dollar limit (`maxUsdPerDay`) applies to every model call** (the `chat` wrapper in `engine.ts`), manual ones included, not only the autopilot. Local providers (Ollama, MLX, LM Studio) always pass, so 0 still means free models only. It is checked, not reserved: calls already in flight can overshoot it a little.
@@ -50,6 +52,16 @@ Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules.
   - strong ideas: mean 9.8
   - run-to-run spread 0
   - about $0.003 per judgement
+- **`claude-code:sonnet` judge** (2026-12-15, Max plan) passes:
+  - weak ideas: mean 5.5, max 8 ("Solpaneler på taken", one point under bronze)
+  - strong ideas: mean 9.7
+  - run-to-run spread 1
+  - about 2–3 s per call; reported cost about $0.004 per judgement, drawn from the plan's limits, not billed
+- **`claude-code:claude-opus-5-5` judge** (2026-12-15, Max plan) passes, with a wider gap than Sonnet:
+  - weak ideas: mean 4.8, max 5
+  - strong ideas: mean 9.8, none gold
+  - run-to-run spread 1
+  - about 4 s per call; reported cost about $0.012–0.018 per judgement, so a $1 board limit stops the autopilot after roughly 15–20 steps
 - **`ollama:qwen3:8b` as judge FAILS calibration:**
   - gave bronze to "Solpaneler på taken"
   - gave gold to 5 of 10 strong runs
