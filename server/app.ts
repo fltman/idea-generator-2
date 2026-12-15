@@ -198,7 +198,7 @@ export function createHandler({ repo, engine, autopilot, runtime, publicDir, all
     return {
       settingsReceived: runtime.received(),
       providers: (Object.keys(PROVIDERS) as ProviderId[]).map((id) => ({
-        id, label: PROVIDERS[id].label, local: !!PROVIDERS[id].local, needsKey: PROVIDERS[id].needsKey,
+        id, label: PROVIDERS[id].label, local: !!PROVIDERS[id].local, account: !!PROVIDERS[id].account, needsKey: PROVIDERS[id].needsKey,
         search: !!PROVIDERS[id].search, note: PROVIDERS[id].note ?? null, keySource: keySource(s, id),
         baseUrl: s.baseUrls[id] ?? null,
       })),
@@ -215,7 +215,7 @@ export function createHandler({ repo, engine, autopilot, runtime, publicDir, all
       return providerStatus();
     }],
     ['GET', /^\/api\/providers$/, () => providerStatus()],
-    ['POST', /^\/api\/providers\/([a-z]+)\/models$/, async ([id]) => {
+    ['POST', /^\/api\/providers\/([a-z-]+)\/models$/, async ([id]) => {
       if (!(id in PROVIDERS)) throw new AppError(404, 'not_found', 'Unknown provider');
       try {
         return { models: await listModels(runtime.get(), id as ProviderId) };
