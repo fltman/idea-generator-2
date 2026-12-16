@@ -7,12 +7,12 @@
 //   4. the board's steps per hour (sliding window)
 //   5. the board's pace (seconds between steps)
 // Dollar limits only see providers that report cost (OpenRouter, Anthropic).
-// A limit of 0 means "free models only": a board on a local model keeps running,
-// while the first paid call stops it.
+// Boards using only local models or ChatGPT plan allowance bypass dollar gates.
+// Mixed paid-provider boards retain those gates; pacing/backoff apply to all.
 
 import type { Repo } from './db.ts';
 import type { Engine } from './engine.ts';
-import type { AppSettings } from './providers.ts';
+import { usesUsdBudget, type AppSettings, type Role } from './providers.ts';
 
 export type RateInput = {
   now: number;
@@ -26,6 +26,7 @@ export type RateInput = {
   globalUsdPerDay: number;
   errors: number;
   lastErrorAt: number;
+  usdExempt?: boolean;
 };
 export type RateDecision =
   | { ok: true }
@@ -47,8 +48,8 @@ export const overBudget = (spent: number, limit: number) => spent > 0 && spent >
 
 /** Pure: may this board take a step now? */
 export function rateCheck(i: RateInput): RateDecision {
-  if (overBudget(i.globalSpent, i.globalUsdPerDay)) return { ok: false, reason: 'global_budget', until: nextLocalMidnight(i.now) };
-  if (overBudget(i.boardSpent, i.boardUsdPerDay)) return { ok: false, reason: 'board_budget', until: nextLocalMidnight(i.now) };
+  if (!i.usdExempt && overBudget(i.globalSpent, i.globalUsdPerDay)) return { ok: false, reason: 'global_budget', until: nextLocalMidnight(i.now) };
+  if (!i.usdExempt && overBudget(i.boardSpent, i.boardUsdPerDay)) return { ok: false, reason: 'board_budget', until: nextLocalMidnight(i.now) };
   if (i.errors > 0 && i.now < i.lastErrorAt + backoffMs(i.errors)) {
     return { ok: false, reason: 'backoff', until: i.lastErrorAt + backoffMs(i.errors) };
   }
@@ -101,10 +102,15 @@ export function createAutopilot(deps: { repo: Repo; engine: Engine; settings: ()
       s.steps = s.steps.filter((x) => x > t - HOUR);
       const boardSpent = repo.spentOn(b.id);
       const counts = { stepsLastHour: s.steps.length, spentToday: Math.round(boardSpent * 10000) / 10000 };
+      const settings = deps.settings();
+      // A mixed-provider board retains both dollar gates. Exempt only when no
+      // automatic step (including judging and gold-project briefs) can use USD.
+      const roles: Role[] = ['expand', 'combine', 'judge', ...(b.config.autoProjectOnGold ? ['brief' as const] : [])];
+      const usdExempt = roles.every(role => !usesUsdBudget(b.config.models?.[role] || settings.models[role]));
       const d = rateCheck({
         now: t, steps: s.steps, lastAt: s.lastAt, paceSeconds: b.config.autopilotSeconds,
         stepsPerHour: b.config.rate.stepsPerHour, boardSpent, boardUsdPerDay: b.config.rate.usdPerDay,
-        globalSpent, globalUsdPerDay: deps.settings().maxUsdPerDay, errors: s.errors, lastErrorAt: s.lastErrorAt,
+        globalSpent, globalUsdPerDay: settings.maxUsdPerDay, errors: s.errors, lastErrorAt: s.lastErrorAt, usdExempt,
       });
       if (!d.ok) {
         // Keep the last result visible while merely pacing.

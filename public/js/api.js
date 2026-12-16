@@ -1,10 +1,11 @@
 // Fetch wrapper and the live event stream for a board.
 
 export async function api(method, url, body) {
+  const sendsJson = body !== undefined || ['POST', 'PUT', 'PATCH'].includes(method);
   const res = await fetch(url, {
     method,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: sendsJson ? { 'Content-Type': 'application/json' } : {},
+    body: sendsJson ? JSON.stringify(body ?? {}) : undefined,
   });
   const isJson = res.headers.get('content-type')?.includes('json');
   const data = isJson ? await res.json() : await res.text();

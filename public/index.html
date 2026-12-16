@@ -20,7 +20,8 @@
       <span id="board-origin"></span>
     </div>
     <div class="bar-right">
-      <button id="mode-toggle" class="mode" aria-pressed="false"></button>
+      <button id="mode-toggle" class="mode" aria-pressed="false" aria-describedby="chatgpt-autopilot-note"></button>
+      <span id="chatgpt-autopilot-note" class="small muted" hidden></span>
       <span id="ap-status" class="ap-chip" aria-live="polite"></span>
       <button id="leads-btn" class="btn ghost" aria-expanded="false" data-i18n="leads"></button>
       <button id="dashboard-btn" class="btn ghost" data-i18n="dashboard"></button>
@@ -42,6 +43,7 @@
         <button id="zoom-out" class="icon-btn" aria-label="−">－</button>
         <button id="fit-btn" class="icon-btn" data-i18n-title="fit">⤢</button>
       </div>
+      <div id="chatgpt-usage" class="small" hidden></div>
       <form id="seedbar" autocomplete="off">
         <input id="seed-input" data-i18n-ph="seedPlaceholder" aria-label="Seed">
       </form>

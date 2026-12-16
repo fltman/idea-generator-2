@@ -3,6 +3,28 @@
 
 const DICT = {
   sv: {
+    chatgptAccount: "ChatGPT-konto",
+    chatgptCancel: "Avbryt inloggning",
+    chatgptUseAccount: "Använd kontot",
+    chatgptSignOut: "Logga ut",
+    chatgptEnablePlan: "Aktivera plananvändning",
+    chatgptLoadModels: "Hämta modeller",
+    chatgptResume: "Återuppta efter kontroll av användning",
+    chatgptWelcome: "Du använder din ChatGPT-plan",
+    chatgptWelcomeNote: "Berättigade förfrågningar använder din plan eller krediter. Hantera användningen i ChatGPT-inställningar.",
+    chatgptGotIt: "Jag förstår",
+    chatgptAddAccount: "Lägg till konto / arbetsyta",
+    chatgptActive: " (aktivt)",
+    chatgptSignedOut: " (utloggat)",
+    chatgptPending: "Slutför inloggningen i den andra fliken eller avbryt här.",
+    chatgptNote: "Använd en berättigad Plus- eller Pro-plan lokalt. Token stannar på datorn. Appens dollarbudget mäter inte plananvändningen; befintliga modeller ändras inte.",
+    chatgptOpenLoopback: "Öppna loopback-adressen för inloggning",
+    chatgptManageUsage: "Hantera användning",
+    chatgptContinue: "Continue with ChatGPT",
+    chatgptPlan: "ChatGPT-plan",
+    chatgptUsing: "Använder ChatGPT-plan",
+    chatgptAutopilotNote: "ChatGPT-planens användning mäts inte i USD. Autopiloten kan förbruka planens kvot tills OpenAI rapporterar en användningsgräns.",
+    err_chatgpt_popup_blocked: "Tillåt inloggningsfönstret och försök igen.",
     appName: 'Idégeneratorn',
     seedPlaceholder: 'Skriv en idé eller klistra in en länk … (Enter)',
     readingPage: 'Läser sidan …',
@@ -76,7 +98,7 @@ const DICT = {
     researchers: 'Spanare', xScout: 'X-trender (Grok via OpenRouter)', researchScout: 'AI-forskning (Hugging Face)', focus: 'Extra fokus',
     focusPh: 'utöver målet, t.ex. "ljudinstallationer"',
     autopilot: 'Autopilot', mode: 'Läge', pace: 'Sekunder mellan steg', stepsPerHour: 'Max steg per timme', usdPerDay: 'Max USD per dag',
-    rateNote: 'Dollargränser räknar bara leverantörer som rapporterar kostnad (OpenRouter, Anthropic). 0 = bara gratis (lokala) modeller.',
+    rateNote: 'Dollargränser räknar bara leverantörer som rapporterar kostnad (OpenRouter, Anthropic). ChatGPT-planens användning är separat och begränsas inte i USD.',
     models: 'Modeller', modelsBoardNote: 'Tomt fält = appens inställning.',
     role_distill: 'Destillera frö', role_expand: 'Förgrena', role_combine: 'Korsa', role_judge: 'Jury', role_summary: 'Sammanfatta',
     role_research: 'Forskningsspanare', role_x: 'X-spanare', role_brief: 'Projektbrief',
@@ -85,7 +107,7 @@ const DICT = {
     providers: 'Leverantörer', apiKey: 'API-nyckel', baseUrl: 'Adress', test: 'Testa', testOk: '{n} modeller', keyFrom_browser: 'nyckel här',
     keyFrom_env: 'nyckel från miljön', keyMissing: 'ingen nyckel', local: 'lokal',
     projectsRoot: 'Mapp för Claude Code-projekt', globalBudget: 'Global gräns, USD per dag', spend: 'Förbrukat: ${today} i dag · ${total} totalt',
-    settingsNote: 'Allt här sparas i webbläsaren (localStorage). Servern får inställningarna i minnet och skriver aldrig nycklar till disk.',
+    settingsNote: 'Inställningar för API-nycklar sparas i webbläsaren. ChatGPT-token sparas separat i en skyddad fil på datorn.',
     settingsSaved: 'Inställningarna sparades',
     needKey: 'Lägg in en API-nyckel för {p} under Inställningar.',
     calibrateNote: 'Byter du juryns modell: kör npm run calibrate -- --model <modell> för att se att den skiljer svagt från starkt.',
@@ -112,6 +134,28 @@ const DICT = {
     firstRun: 'Välkommen! Börja med en tavla och ett mål.',
   },
   en: {
+    chatgptAccount: "ChatGPT account",
+    chatgptCancel: "Cancel sign-in",
+    chatgptUseAccount: "Use this account",
+    chatgptSignOut: "Sign out",
+    chatgptEnablePlan: "Enable plan usage",
+    chatgptLoadModels: "Load models",
+    chatgptResume: "Resume after reviewing usage",
+    chatgptWelcome: "You're using your ChatGPT plan",
+    chatgptWelcomeNote: "Eligible requests use your plan or credits. Manage usage in ChatGPT Settings.",
+    chatgptGotIt: "Got it",
+    chatgptAddAccount: "Add another account / workspace",
+    chatgptActive: " (active)",
+    chatgptSignedOut: " (signed out)",
+    chatgptPending: "Finish sign-in in the other tab, or cancel here.",
+    chatgptNote: "Use an eligible Plus or Pro plan in this local app. Tokens stay on this computer. Plan usage is not measured by the app’s dollar budget; existing models stay unchanged.",
+    chatgptOpenLoopback: "Open loopback address to sign in",
+    chatgptManageUsage: "Manage usage",
+    chatgptContinue: "Continue with ChatGPT",
+    chatgptPlan: "ChatGPT plan",
+    chatgptUsing: "Using ChatGPT plan",
+    chatgptAutopilotNote: "ChatGPT plan usage is not measured in USD. Autopilot can consume plan allowance until OpenAI reports a usage limit.",
+    err_chatgpt_popup_blocked: "Allow the sign-in popup and try again.",
     appName: 'Idea Generator',
     seedPlaceholder: 'Write an idea or paste a link … (Enter)',
     readingPage: 'Reading the page …',
@@ -179,7 +223,7 @@ const DICT = {
     researchers: 'Scouts', xScout: 'X trends (Grok via OpenRouter)', researchScout: 'AI research (Hugging Face)', focus: 'Extra focus',
     focusPh: 'besides the goal, e.g. "sound installations"',
     autopilot: 'Autopilot', mode: 'Mode', pace: 'Seconds between steps', stepsPerHour: 'Max steps per hour', usdPerDay: 'Max USD per day',
-    rateNote: 'Dollar limits only count providers that report cost (OpenRouter, Anthropic). 0 = free (local) models only.',
+    rateNote: 'Dollar limits only count providers that report cost (OpenRouter, Anthropic). ChatGPT plan usage is separate and is not capped in USD.',
     models: 'Models', modelsBoardNote: 'Empty field = the app setting.',
     role_distill: 'Distill seed', role_expand: 'Branch', role_combine: 'Cross', role_judge: 'Jury', role_summary: 'Summarize',
     role_research: 'Research scout', role_x: 'X scout', role_brief: 'Project brief',
@@ -187,7 +231,7 @@ const DICT = {
     providers: 'Providers', apiKey: 'API key', baseUrl: 'Address', test: 'Test', testOk: '{n} models', keyFrom_browser: 'key here',
     keyFrom_env: 'key from environment', keyMissing: 'no key', local: 'local',
     projectsRoot: 'Folder for Claude Code projects', globalBudget: 'Global limit, USD per day', spend: 'Spent: ${today} today · ${total} in total',
-    settingsNote: 'Everything here is stored in the browser (localStorage). The server keeps settings in memory and never writes keys to disk.',
+    settingsNote: 'API-key provider settings are stored in this browser. ChatGPT OAuth tokens are stored separately in a protected file on this computer.',
     settingsSaved: 'Settings saved',
     needKey: 'Add an API key for {p} under Settings.',
     calibrateNote: 'Changing the jury model? Run npm run calibrate -- --model <model> to check it still tells weak from strong.',
@@ -211,17 +255,18 @@ const DICT = {
   },
 };
 
-let lang = localStorage.getItem('ideagen.lang') || (navigator.language?.startsWith('sv') ? 'sv' : 'en');
+const locale = value => typeof value === 'string' && /^sv(?:-|$)/i.test(value) ? 'sv' : 'en';
+let lang = locale(localStorage.getItem('ideagen.lang') || navigator.language);
 
 export const getLang = () => lang;
 export function setLang(l) {
-  lang = l === 'en' ? 'en' : 'sv';
+  lang = locale(l);
   localStorage.setItem('ideagen.lang', lang);
   document.documentElement.lang = lang;
 }
 
 export function t(key, vars = {}) {
-  let s = DICT[lang][key] ?? DICT.sv[key] ?? key;
+  let s = DICT[lang]?.[key] ?? DICT.en[key] ?? DICT.sv[key] ?? key;
   for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
   return s;
 }
