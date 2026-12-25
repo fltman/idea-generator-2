@@ -471,3 +471,16 @@ test('a limit of 0 still allows local models, and only them', async () => {
     settings = saved;
   }
 });
+
+test('the Settings test reaches the claude-code provider (a hyphen in the id)', async () => {
+  const prev = process.env.CLAUDE_CODE_BIN;
+  process.env.CLAUDE_CODE_BIN = '/nonexistent/claude';
+  try {
+    const r = await api('POST', '/api/providers/claude-code/models', {});
+    assert.notEqual(r.status, 404, JSON.stringify(r.data));
+    assert.equal(r.data.code, 'unreachable');
+  } finally {
+    if (prev === undefined) delete process.env.CLAUDE_CODE_BIN;
+    else process.env.CLAUDE_CODE_BIN = prev;
+  }
+});

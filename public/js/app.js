@@ -719,6 +719,7 @@ async function boardSettingsDialog() {
 const PROVIDER_LABELS = {
   openrouter: 'OpenRouter', anthropic: 'Anthropic', openai: 'OpenAI',
   azure: 'Azure OpenAI / Microsoft Foundry (Copilot models)', ollama: 'Ollama', mlx: 'MLX (mlx_lm.server)', lmstudio: 'LM Studio', custom: 'OpenAI-compatible',
+  'claude-code': 'Claude Code (headless)',
 };
 const HAS_URL = ['ollama', 'mlx', 'lmstudio', 'azure', 'custom'];
 const HAS_KEY = ['openrouter', 'anthropic', 'openai', 'azure', 'custom'];
@@ -741,8 +742,8 @@ function appSettingsDialog() {
     return h('div', { class: 'provider' },
       h('div', { class: 'row space' },
         h('strong', {}, PROVIDER_LABELS[p]),
-        h('span', { class: `badge ${st?.keySource ? 'ok' : st?.local ? '' : 'warn'}` },
-          st?.local ? t('local') : st?.keySource ? t(`keyFrom_${st.keySource}`) : t('keyMissing')),
+        h('span', { class: `badge ${st?.keySource || st?.account ? 'ok' : st?.local ? '' : 'warn'}` },
+          st?.account ? t('viaAccount') : st?.local ? t('local') : st?.keySource ? t(`keyFrom_${st.keySource}`) : t('keyMissing')),
       ),
       st?.note ? h('small', { class: 'muted' }, st.note) : null,
       h('div', { class: 'row' }, keys[p], urls[p],

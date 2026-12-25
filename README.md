@@ -34,6 +34,7 @@ Each board has a **goal** that every step works toward. Seed it with a thought, 
   - **Hosted:** OpenRouter, Anthropic (official SDK) and OpenAI.
   - **Copilot models:** neither GitHub Copilot nor Microsoft Copilot has a completion API for apps, and GitHub Models was retired on 30 July 2026. GitHub points to Microsoft Foundry, so the models behind both Copilots are reached through the Azure OpenAI / Microsoft Foundry provider.
   - **Local:** Ollama, MLX (`mlx_lm.server`), LM Studio, or any OpenAI-compatible URL.
+  - **Claude Code (headless):** `claude-code:sonnet` runs the local `claude` CLI on the account it is signed in to, with no tools, MCP servers, skills or hooks. Calls use that plan's usage limits; the dollar limits count what the API would have charged.
 - **Swedish and English** interface. Generated text follows the language of its seed.
 
 ## Run
@@ -43,7 +44,7 @@ Needs Node 25 or newer, which runs TypeScript directly. There is no build step.
 ```bash
 npm install          # one dependency: @anthropic-ai/sdk
 npm start            # http://localhost:8300
-npm test             # 56 tests, fake LLM, no network
+npm test             # 62 tests, fake LLM, no network
 npm run calibrate    # real judge vs. reference ideas (~$0.07); -- --model ollama:qwen3:8b for others
 ```
 
