@@ -1,11 +1,11 @@
 # CLAUDE.md – Idea Generator 2
 
-Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules. There is no build step. Port 8300, loopback only.
+Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules. There is no build step. Port 8300, loopback by default; intentional LAN names require `ALLOWED_HOSTS`. ChatGPT stays loopback-only.
 
 ## Commands
 
 - `npm start` – server on http://localhost:8300 (`PORT`, `HOST`, `DB_FILE`, `ALLOWED_HOSTS` override)
-- `npm test` – 63 tests (`node --test`), fake LLM and fake provider servers, no network
+- `npm test` – mocked tests (`node --test`), fake LLM and loopback provider servers, no live providers
 - `npm run calibrate [-- --model provider:model]` – real judge against weak and strong reference ideas. It costs money. **Re-run it whenever the judge's prompt, schema or model changes.**
 
 ## Layout
@@ -13,8 +13,9 @@ Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules.
 - `server/providers.ts` – `provider:model` routing.
   - Ollama uses the native `/api/chat` with `think:false` and `format:schema`.
   - Anthropic uses the official SDK with `output_config.format`.
+  - ChatGPT plan uses the official OSS OAuth flow and streaming Responses API; see `server/chatgpt.ts`.
   - Claude Code (`claude-code:<model>`) runs `claude -p` with `--json-schema`, prompt on stdin, in an empty temp folder.
-  - Everything else is OpenAI-compatible.
+  - The remaining providers are OpenAI-compatible.
 - `server/llm.ts` – every prompt, including the judge (`JUDGE_SYSTEM`). Each function takes `model`.
 - `server/engine.ts` – every operation, the background judge queue (max 3) and the per-board event bus.
 - `server/autopilot.ts` – the scheduler and the pure `rateCheck()`.
@@ -34,13 +35,15 @@ Node 25 runs the TypeScript server directly; the frontend is vanilla ES modules.
 - **Anthropic native: send no `temperature`.** API version 2026-10-21 rejects it. Use effort `low`. The SDK sends the key as a Bearer token.
 - **OpenRouter: send `reasoning:{enabled:false}`** and retry without it on a 400 that mentions reasoning (some models insist on reasoning).
 - **X scout:** a lead is kept only if its URL is in the search engine's `url_citation` annotations. Never trust a URL the model wrote. Only OpenRouter (Grok) can search X.
+- **ChatGPT OAuth credentials stay server-side.** Never put them in app settings, browser storage, logs, or configurable provider URLs. The protected credential store is separate from the board DB. Open the credential store lazily on first ChatGPT use. The OS-held SQLite transaction is the sole exclusive lock; it releases on process death and must prevent simultaneous owners. In-flight refreshes must survive account switching/sign-out and hand rotated tokens to the correct session. Tests must use mocks unless live authorization is explicitly requested.
 - **Every request is checked for `Host` and `Origin`** (`refused()` in `app.ts`). There is no login, so this is what keeps other web pages out: a `Host` that is not a loopback name (DNS rebinding) or an `Origin` that is not the server itself (cross-site) gets 403. Reached by another name, such as a LAN address with `HOST=0.0.0.0`, the server needs that name in `ALLOWED_HOSTS` (comma-separated).
+- **ChatGPT HTTP routes require loopback**, including the generic ChatGPT catalog route. When OAuth is enabled, selecting ChatGPT roles requires loopback, as do writes while any ChatGPT role is configured: writes can schedule background work with local credentials. When OAuth is disabled, ordinary LAN writes can change stale ChatGPT roles. Normal LAN use follows `refused()`; do not restore a global peer-address restriction. After access checks, empty bodies are accepted as {}; nonempty requests require JSON Content-Type.
 - **App settings live in the browser's localStorage.** The server holds them in memory, and the SSE `hello` tells the browser to push them again after a restart. Board configuration lives in the DB.
-- **Dollar limits only see providers that report cost** (OpenRouter `usage.cost`, Anthropic via the price table). A limit of 0 means free models only.
+- **Dollar limits only see providers that report cost** (OpenRouter `usage.cost`, Anthropic via the price table). ChatGPT plan allowance is not USD spend; $0 accounting does not mean free. Keep the plan-usage note beside the autopilot switch.
 - **Claude Code runs with nothing switched on** (`claudeCodeArgs()` in `providers.ts`): `--tools ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--setting-sources ""`, hooks off. Idea text comes from models and visitors, so the CLI must never be able to read files or run commands. `ANTHROPIC_API_KEY` is removed from its environment so it uses the signed-in account. `--bare` cannot be used: it skips the keychain, so the CLI is not signed in. `CLAUDE_CODE_BIN` points tests at a fake.
 - **The autopilot pauses on stagnation** (`stagnation()` in `evolve.js`, board setting `stopWhenStagnant`, on by default): the latest 8 bred ideas since the last seed or guest score no higher on average than the 8 before and set no new best. It reads the jury's own scores, so it means the jury sees no progress. A paused step calls no model.
 - **Expand and combine see their parents' jury verdicts** (`fmtParent()` in `llm.ts`) and are told to answer the named weakness. This changes generation only; the judge's prompt is untouched, so it needs no new calibration run.
-- **The daily dollar limit (`maxUsdPerDay`) applies to every model call** (the `chat` wrapper in `engine.ts`), manual ones included, not only the autopilot. Local providers (Ollama, MLX, LM Studio) always pass, so 0 still means free models only. It is checked, not reserved: calls already in flight can overshoot it a little.
+- **The daily dollar limit (`maxUsdPerDay`) applies to every model call** (the `chat` wrapper in `engine.ts`), manual ones included, not only the autopilot. Local providers (Ollama, MLX, LM Studio) and ChatGPT plan calls pass the USD gate. ChatGPT still enforces its own permissions and usage-limit pause. Autopilot bypasses dollar gates only if every automatic role (including an enabled gold-project brief) is local or ChatGPT; mixed paid roles retain the gates. It is checked, not reserved: calls already in flight can overshoot it a little.
 - **Text goes into the DOM as text nodes, never `innerHTML`** (`dom.js`). Ideas are written by models and by visitors.
 - **A project's `CLAUDE.md` is fixed text** (`renderClaudeMd()` in `project.ts`). Claude Code loads it as trusted instructions, so nothing a model or a visitor wrote may go in, not even the slug. Ideas, goals, briefs and lineage go to `BRIEF.md`, which `CLAUDE.md` labels as untrusted.
 - **Project folders never overwrite.** They are created with a non-recursive `mkdir`, and a taken name gets `-2`.

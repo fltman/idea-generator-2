@@ -43,15 +43,52 @@ Each board has a **goal** that every step works toward. Seed it with a thought, 
 Needs Node 25 or newer, which runs TypeScript directly. There is no build step.
 
 ```bash
-npm install          # one dependency: @anthropic-ai/sdk
+npm install          # provider SDK and jose for OAuth identity validation
 npm start            # http://localhost:8300
-npm test             # 63 tests, fake LLM, no network
+npm test             # fake LLM and mocked OAuth, no live providers
 npm run calibrate    # real judge vs. reference ideas (~$0.07); -- --model ollama:qwen3:8b for others
 ```
 
-All app settings live in the browser (localStorage), including API keys, models per role, provider addresses, the projects folder and the global budget. The browser pushes them to the local server, which keeps them in memory only and never writes keys to disk. Environment variables (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`) work as a fallback.
+API-key provider settings live in the browser (localStorage), including API keys, models per role, provider addresses, the projects folder and the global budget. The browser pushes them to the local server, which keeps them in memory only and never writes keys to disk. Environment variables (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`) work as a fallback.
 
-The server listens on 127.0.0.1 only. There is no login, and keys pass through it, so **do not expose it** as is.
+The server defaults to 127.0.0.1. For an intentionally configured LAN listener (`HOST=0.0.0.0`), list its hostname or address in `ALLOWED_HOSTS`; ordinary routes use the upstream Host/Origin checks. There is no login, and keys pass through it, so **do not expose it publicly**. ChatGPT OAuth remains local-only as described below.
+
+## ChatGPT plan (local OAuth)
+
+Open **http://127.0.0.1:8300**, then Settings → ChatGPT plan → **Continue with ChatGPT**.
+The browser asks you to register Idea Generator 2 and authorize eligible requests to use your ChatGPT plan.
+Eligible Plus and Pro accounts can use this open-source flow; account, workspace, region and usage policies still apply.
+No API key, client secret, partner key, or borrowed Codex client ID is needed. Remotely hosted/paid integrations require a different approval path; this app supports a single OS user on loopback only.
+
+After sign-in, choose **Load models**, then select a `chatgpt:<model slug>` for each role you want to change.
+The picker uses the active account’s catalog and display names. Existing role defaults and all API-key/local providers are preserved.
+The X scout still requires OpenRouter. ChatGPT judge models have **not** been calibrated: changing a judge requires the separate, paid calibration run.
+
+- Add or reauthorize accounts/workspaces individually in the account selector. Registrations stay separate even when emails match.
+- Cancel sign-in in Settings, close its popup, or close Settings to abandon a pending attempt. It also expires after ten minutes.
+- If plan permission was declined, select **Enable plan usage** or choose another provider. Inference never silently changes billing providers.
+- **Manage usage** opens [ChatGPT usage settings](https://chatgpt.com/settings/usage). These requests consume plan allowance or credits; a recorded cost of $0 means **unmetered by this app**, not free. The app’s USD budget does not cap ChatGPT usage. Manual ChatGPT calls bypass the USD gate even after another provider exhausts it. Autopilot bypasses dollar gates only when all roles it can invoke use local models or ChatGPT; mixed paid-provider boards retain the caps. Pacing, hourly limits and error backoff still apply. The note beside the autopilot switch explains plan consumption. On a reported usage-limit error, new ChatGPT inference pauses until you explicitly resume in Settings.
+- Sign out attempts remote session revocation, clears local tokens and retains the account/client registration for later sign-in. If revocation cannot be confirmed, disconnect the app in ChatGPT Settings.
+
+OAuth credentials are separate from settings: `~/.config/idea-generator-2/chatgpt/credentials.json`, in an owner-only directory (0700), atomically written with mode 0600. Access, refresh and retained ID tokens never enter browser storage, the board database, URLs, or logs. Protect this directory like a password; it is not encrypted at rest. An optional server-side `IDEAGEN_CHATGPT_DIR` selects another private directory, useful for isolated testing. Do not commit it or share it between OS users. A stable, opaque host ID survives restarts/sign-outs.
+
+The credential store opens on first ChatGPT use, not at server startup. A locked or unavailable store does not prevent the rest of the app from starting. One process owns the store at a time via an OS-held SQLite transaction that releases on close or process death; stale PID markers do not block it. Do not delete credentials or the host ID to unlock the store.
+
+OAuth is disabled unless `HOST=127.0.0.1`. Its authorization, account, and model-catalog routes require same-origin loopback access. Ordinary routes use the Host/Origin guard and `ALLOWED_HOSTS`. When OAuth is enabled, selecting ChatGPT roles or writing while any ChatGPT role is selected also requires loopback, preventing LAN writes from scheduling credential-using work. When OAuth is disabled, LAN writes can change stale ChatGPT settings back to another provider. This is a trusted single-user app, not multi-user authentication; never expose it through a tunnel or proxy. Existing API-key providers retain their prior browser-storage behavior.
+
+### Implementation and validation
+
+The Responses adapter uses fixed OpenAI endpoints, streaming with `store:false`, strict JSON schemas and completed-response validation. OAuth uses fresh state, browser binding, PKCE and OIDC nonce; identity verification pins the issuer and [discovered JWKS](https://auth.openai.com/.well-known/openid-configuration). Refreshes are serialized and complete independently of account switching or sign-out; inference requests remain cancellable. See the pull request description for live-validation history and remaining limits.
+
+Run `npm test` for mocked OAuth, provider, locking, LAN and budget coverage. For offline browser QA, run `node test/fixtures/chatgpt-ui.ts` (optional `MOCK_START_DELAY_MS=20000` for cancellation). It uses test data only, never real sign-in or paid calls.
+
+Design sources:
+- [OSS overview](https://developers.openai.com/siwc/token-sharing-open-source), [registration and sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
+- [Accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions), [token reference](https://developers.openai.com/siwc/token-sharing-open-source/token-reference)
+- [Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+- [Errors and recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery), [UI guidelines](https://developers.openai.com/siwc/ui-ux-guidelines)
+
+The [Codex app-server route](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server) was reviewed. It still needs this app’s OAuth authorization and token refresh. Direct Responses fits the existing provider interface without adding a subprocess or tool-execution surface.
 
 ## License
 

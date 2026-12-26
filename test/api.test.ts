@@ -80,10 +80,11 @@ before(async () => {
 after(() => server.close());
 
 async function api(method: string, path: string, body?: unknown) {
+  const sendsJson = body !== undefined || ['POST', 'PUT', 'PATCH'].includes(method);
   const res = await fetch(base + path, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
+    headers: sendsJson ? { 'Content-Type': 'application/json' } : {},
+    body: sendsJson ? JSON.stringify(body ?? {}) : undefined,
   });
   const type = res.headers.get('content-type') ?? '';
   return { status: res.status, data: type.includes('json') ? await res.json() : await res.text() };
@@ -389,15 +390,15 @@ test('only this server\'s own pages may call it: foreign Host (DNS rebinding) an
   }
 
   const boards = repo.listBoards().length;
-  const post = (origin: string) =>
-    fetch(`${base}/api/boards`, { method: 'POST', headers: { 'Content-Type': 'text/plain', Origin: origin }, body: '{"lang":"sv"}' });
+  const post = (origin: string, contentType = 'text/plain') =>
+    fetch(`${base}/api/boards`, { method: 'POST', headers: { 'Content-Type': contentType, Origin: origin }, body: '{"lang":"sv"}' });
   for (const origin of ['https://evil.example', `http://evil.example:${port}`, 'null', 'http://127.0.0.1']) {
     const res = await post(origin);
     assert.equal(res.status, 403, origin);
     assert.equal((await res.json()).code, 'forbidden');
   }
   assert.equal(repo.listBoards().length, boards, 'nothing was created');
-  assert.equal((await post(base)).status, 200, 'the app\'s own origin passes');
+  assert.equal((await post(base, 'application/json')).status, 200, 'the app\'s own origin passes');
 });
 
 test('static files, path traversal, unknown routes', async () => {
