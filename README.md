@@ -29,11 +29,13 @@ Each board has a **goal** that every step works toward. Seed it with a thought, 
   - *Summary*: themes, strongest ideas, gaps and next steps for one board.
   - *Dashboard*: keyword trends across boards, with sparklines and drill-down.
   - *Report*: totals, cross-board conclusions, every project with its start command, and one card per board. Exports to Markdown.
+  - *Board export*: Markdown, or PDF. The PDF is a print view in the board's own language (ranking, then every idea with its scores, verdict, keywords and parents) that the browser's print dialog saves as PDF.
 - **Exhibition mode.** Fullscreen, the camera follows new ideas, and visitors type seeds. It runs together with automatic mode.
 - **Providers per role.** Every role has its own model, written `provider:model`. The roles are distill, branch, cross, judge, summary, research scout, X scout and project brief.
   - **Hosted:** OpenRouter, Anthropic (official SDK) and OpenAI.
   - **Copilot models:** neither GitHub Copilot nor Microsoft Copilot has a completion API for apps, and GitHub Models was retired on 30 July 2026. GitHub points to Microsoft Foundry, so the models behind both Copilots are reached through the Azure OpenAI / Microsoft Foundry provider.
   - **Local:** Ollama, MLX (`mlx_lm.server`), LM Studio, or any OpenAI-compatible URL.
+  - **Claude Code (headless):** `claude-code:sonnet` runs the local `claude` CLI on the account it is signed in to, with no tools, MCP servers, skills or hooks. Calls use that plan's usage limits; the dollar limits count what the API would have charged.
 - **Swedish and English** interface. Generated text follows the language of its seed.
 
 ## Run

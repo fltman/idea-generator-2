@@ -1,6 +1,6 @@
 // One chat interface over many providers. A model is written "provider:model",
 // e.g. "openrouter:anthropic/claude-sonnet-5.5", "anthropic:claude-opus-5-5",
-// "ollama:qwen3:8b". A bare "vendor/model" means OpenRouter.
+// "ollama:qwen3:8b", "claude-code:sonnet". A bare "vendor/model" means OpenRouter.
 //
 // App settings (keys, base URLs, models per role) live in the BROWSER's
 // localStorage and are pushed to the server, which keeps them in memory only.
@@ -8,8 +8,12 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { ChatGPTError, type ChatGPT } from './chatgpt.ts';
+import { spawn } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-export type ProviderId = 'chatgpt' | 'openrouter' | 'anthropic' | 'openai' | 'azure' | 'ollama' | 'mlx' | 'lmstudio' | 'custom';
+export type ProviderId = 'chatgpt' | 'openrouter' | 'anthropic' | 'openai' | 'azure' | 'ollama' | 'mlx' | 'lmstudio' | 'custom' | 'claude-code';
 export type Role = 'distill' | 'expand' | 'combine' | 'judge' | 'summary' | 'research' | 'x' | 'brief';
 export const ROLES: Role[] = ['distill', 'expand', 'combine', 'judge', 'summary', 'research', 'x', 'brief'];
 
@@ -40,11 +44,13 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 
 type ProviderDef = {
   label: string;
-  type: 'openai' | 'anthropic' | 'ollama' | 'chatgpt';
+  type: 'openai' | 'anthropic' | 'ollama' | 'chatgpt' | 'cli';
   base?: string;
   env?: string;
   needsKey: boolean;
   local?: boolean;
+  /** Uses the account a local CLI is signed in to, not a key. */
+  account?: boolean;
   /** Can run OpenRouter's web-search plugin (needed for the X scout). */
   search?: boolean;
   note?: string;
@@ -63,6 +69,10 @@ export const PROVIDERS: Record<ProviderId, ProviderDef> = {
   mlx: { label: 'MLX · mlx_lm.server (local)', type: 'openai', needsKey: false, local: true },
   lmstudio: { label: 'LM Studio (local)', type: 'openai', needsKey: false, local: true },
   custom: { label: 'Other OpenAI-compatible', type: 'openai', env: 'CUSTOM_API_KEY', needsKey: false },
+  'claude-code': {
+    label: 'Claude Code (headless)', type: 'cli', needsKey: false, account: true,
+    note: 'Runs the local `claude` CLI with every tool, MCP server, skill and hook off, on the account it is signed in to. Calls draw on that plan\'s usage limits, shared with your other Claude Code sessions. The cost shown is what the API would have charged; the dollar limits count it. Model: claude-code:sonnet, claude-code:opus or claude-code:haiku.',
+  },
 };
 
 export function parseModel(ref: string): { provider: ProviderId; model: string } {
@@ -294,6 +304,112 @@ async function anthropicChat(settings: AppSettings, model: string, r: ChatReques
   throw new ProviderError('provider_error', `Anthropic ${model} failed`);
 }
 
+// ---------------------------------------------------------------- Claude Code (headless)
+
+/** The CLI to run; CLAUDE_CODE_BIN points tests at a fake. */
+const claudeBin = () => process.env.CLAUDE_CODE_BIN || 'claude';
+
+// An empty folder to run in, so no project CLAUDE.md or settings are picked up.
+let claudeCwd: string | null = null;
+const emptyCwd = () => (claudeCwd ??= mkdtempSync(join(tmpdir(), 'ideagen-claude-')));
+
+/**
+ * The flags that make `claude -p` a plain model call. Idea text is written by
+ * models and visitors, so the session gets no tools, no MCP servers, no skills
+ * and no hooks: it cannot read files or run anything, whatever the prompt says.
+ * --system-prompt replaces Claude Code's own; no user or project settings load.
+ */
+export function claudeCodeArgs(model: string, r: Pick<ChatRequest, 'system' | 'schema'>) {
+  return [
+    '-p', '--output-format', 'json', '--model', model,
+    '--system-prompt', r.system, '--json-schema', JSON.stringify(r.schema),
+    '--tools', '', '--strict-mcp-config', '--disable-slash-commands',
+    '--setting-sources', '', '--settings', '{"disableAllHooks":true}',
+    '--no-session-persistence', '--exclude-dynamic-system-prompt-sections', '--effort', 'low',
+  ];
+}
+
+function runClaude(args: string[], stdin: string, timeoutMs: number): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  // Without ANTHROPIC_API_KEY the CLI uses its signed-in account, which is the point of this provider.
+  const env = { ...process.env };
+  delete env.ANTHROPIC_API_KEY;
+  return new Promise((resolve, reject) => {
+    const child = spawn(claudeBin(), args, { cwd: emptyCwd(), env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+      reject(new ProviderError('timeout', `Claude Code gave no answer within ${Math.round(timeoutMs / 1000)} s`));
+    }, timeoutMs);
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('error', (e: any) => {
+      clearTimeout(timer);
+      reject(
+        e?.code === 'ENOENT'
+          ? new ProviderError('unreachable', `Claude Code CLI not found (${claudeBin()}). Install it, or set CLAUDE_CODE_BIN to its path.`)
+          : new ProviderError('unreachable', `Claude Code: ${e?.message ?? e}`),
+      );
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr });
+    });
+    child.stdin.on('error', () => {}); // a CLI that exits early closes stdin; the exit code tells why
+    child.stdin.end(stdin);
+  });
+}
+
+/** Turn a failed CLI answer into the app's error codes. */
+function claudeError(text: string): ProviderError {
+  const t = text.trim().slice(0, 300) || 'no output';
+  if (/not logged in|\/login|invalid api key|authenticat/i.test(t)) return new ProviderError('no_key', `Claude Code is not signed in: run \`claude\` and /login. (${t})`);
+  if (/usage limit|rate limit|limit reached|resets? at/i.test(t)) return new ProviderError('rate_limited', `Claude Code: ${t}`);
+  return new ProviderError('provider_error', `Claude Code: ${t}`);
+}
+
+async function claudeCodeChat(model: string, r: ChatRequest): Promise<ChatResult> {
+  if (r.plugins) throw new ProviderError('no_search', 'The X scout needs OpenRouter (Grok with X search)');
+  // No temperature or max_tokens flags exist; the CLI uses the model's defaults.
+  let lastError: ProviderError | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const out = await runClaude(claudeCodeArgs(model, r), r.user, 180_000);
+    let data: any;
+    try {
+      data = JSON.parse(out.stdout);
+    } catch {
+      throw claudeError(out.stderr || out.stdout);
+    }
+    if (data.is_error || out.code !== 0) {
+      const e = claudeError(String(data.result ?? out.stderr ?? ''));
+      if (e.code !== 'provider_error') throw e; // sign-in and usage limits do not get better on a retry
+      lastError = e;
+      continue;
+    }
+    const costUsd = Number(data.total_cost_usd) || 0;
+    if (data.structured_output && typeof data.structured_output === 'object') return { value: data.structured_output, costUsd };
+    try {
+      return { value: extractJson(String(data.result ?? '')), costUsd };
+    } catch (e: any) {
+      lastError = new ProviderError('provider_error', `Claude Code ${model}: ${e.message}`);
+    }
+  }
+  throw lastError ?? new ProviderError('provider_error', `Claude Code ${model} failed`);
+}
+
+/** Connection test for the Settings page: is the CLI there and signed in? */
+async function claudeCodeModels(): Promise<string[]> {
+  const out = await runClaude(['auth', 'status'], '', 15_000);
+  let status: any = null;
+  try {
+    status = JSON.parse(out.stdout);
+  } catch {
+    /* older CLIs print text */
+  }
+  if (status && status.loggedIn === false) throw claudeError('not logged in');
+  if (!status?.loggedIn) throw claudeError(out.stderr || out.stdout || 'not logged in');
+  return ['sonnet', 'opus', 'haiku'];
+}
+
 /** A chat function that routes every request by its "provider:model" string. */
 export function makeChat(getSettings: () => AppSettings, chatgpt?: ChatGPT): ChatFn {
   return async (r) => {
@@ -311,6 +427,7 @@ export function makeChat(getSettings: () => AppSettings, chatgpt?: ChatGPT): Cha
     const def = PROVIDERS[provider];
     if (def.type === 'anthropic') return anthropicChat(settings, model, r);
     if (def.type === 'ollama') return ollamaChat(settings, model, r);
+    if (def.type === 'cli') return claudeCodeChat(model, r);
     return openaiChat(settings, provider, model, r);
   };
 }
@@ -340,6 +457,7 @@ export async function listModels(settings: AppSettings, p: ProviderId, chatgpt?:
     }
   };
   try {
+    if (p === 'claude-code') return await claudeCodeModels();
     if (p === 'anthropic') {
       const out: string[] = [];
       for await (const m of anthropicClient(key).models.list()) out.push(m.id);

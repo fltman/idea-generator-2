@@ -472,3 +472,46 @@ test('a limit of 0 still allows local models, and only them', async () => {
     settings = saved;
   }
 });
+
+test('the Settings test reaches the claude-code provider (a hyphen in the id)', async () => {
+  const prev = process.env.CLAUDE_CODE_BIN;
+  process.env.CLAUDE_CODE_BIN = '/nonexistent/claude';
+  try {
+    const r = await api('POST', '/api/providers/claude-code/models', {});
+    assert.notEqual(r.status, 404, JSON.stringify(r.data));
+    assert.equal(r.data.code, 'unreachable');
+  } finally {
+    if (prev === undefined) delete process.env.CLAUDE_CODE_BIN;
+    else process.env.CLAUDE_CODE_BIN = prev;
+  }
+});
+
+test('PDF export: a printable page in the board language, ranked, with every value escaped', async () => {
+  judgeScores = { originality: 4, feasibility: 4, impact: 4 };
+  const board = await newBoard({ lang: 'en', goal: 'Goal with <b>markup</b> & "quotes"' });
+  const evil = '<img src=x onerror=alert(1)>';
+  const a = await seed(board.id, evil);
+  await engine.idle();
+  judgeScores = { originality: 2, feasibility: 2, impact: 2 };
+  await seed(board.id, 'Plain seed');
+  await engine.idle();
+  judgeScores = { originality: 3, feasibility: 3, impact: 3 };
+
+  const { status, data: html } = await api('GET', `/api/boards/${board.id}/export.html`);
+  assert.equal(status, 200);
+  assert.match(html, /^<!DOCTYPE html>/);
+  assert.ok(!html.includes(evil) && !html.includes('<b>markup'), 'model and visitor text is escaped');
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /Goal with &lt;b&gt;markup&lt;\/b&gt; &amp; &quot;quotes&quot;/);
+  assert.match(html, /<html lang="en">/, "the board's language by default");
+  assert.match(html, /Originality 4/);
+  assert.match(html, /<span class="medal m2">Silver<\/span>/, '12/15 is silver');
+  assert.ok(html.indexOf('&lt;img') < html.indexOf('Plain seed'), 'ranked by score');
+  assert.ok(!html.includes('<script'), 'no script unless printing');
+
+  const printed = (await api('GET', `/api/boards/${board.id}/export.html?print=1&lang=sv`)).data;
+  assert.match(printed, /addEventListener\("load", \(\) => print\(\)\)/);
+  assert.match(printed, /Originalitet 4/);
+  assert.equal((await api('GET', '/api/boards/99999/export.html')).status, 404);
+  assert.ok(repo.getIdea(a.id));
+});

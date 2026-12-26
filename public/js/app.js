@@ -726,6 +726,7 @@ async function boardSettingsDialog() {
 const PROVIDER_LABELS = {
   chatgpt: 'ChatGPT plan', openrouter: 'OpenRouter', anthropic: 'Anthropic', openai: 'OpenAI',
   azure: 'Azure OpenAI / Microsoft Foundry (Copilot models)', ollama: 'Ollama', mlx: 'MLX (mlx_lm.server)', lmstudio: 'LM Studio', custom: 'OpenAI-compatible',
+  'claude-code': 'Claude Code (headless)',
 };
 const HAS_URL = ['ollama', 'mlx', 'lmstudio', 'azure', 'custom'];
 const HAS_KEY = ['openrouter', 'anthropic', 'openai', 'azure', 'custom'];
@@ -749,8 +750,8 @@ function appSettingsDialog() {
     return h('div', { class: 'provider' },
       h('div', { class: 'row space' },
         h('strong', {}, PROVIDER_LABELS[p]),
-        h('span', { class: `badge ${st?.keySource ? 'ok' : st?.local ? '' : 'warn'}` },
-          st?.local ? t('local') : st?.keySource ? t(`keyFrom_${st.keySource}`) : t('keyMissing')),
+        h('span', { class: `badge ${st?.keySource || st?.account ? 'ok' : st?.local ? '' : 'warn'}` },
+          st?.account ? t('viaAccount') : st?.local ? t('local') : st?.keySource ? t(`keyFrom_${st.keySource}`) : t('keyMissing')),
       ),
       st?.note ? h('small', { class: 'muted' }, st.note) : null,
       h('div', { class: 'row' }, keys[p], urls[p],
@@ -875,7 +876,22 @@ function onOpenIdea(boardId, ideaId) {
   });
 }
 
-async function exportBoard() {
+function exportBoard() {
+  if (!S.board) return;
+  const id = S.board.id;
+  const dlg = dialog('dlg', t('export'), [
+    h('p', {}, t('exportPdfNote')),
+  ], [
+    h('button', { class: 'btn', type: 'button', onclick: () => { dlg.close(); exportMarkdown(); } }, t('exportMd')),
+    h('button', {
+      class: 'btn primary', type: 'button',
+      // A print view in the board's own language; the browser's print dialog saves it as PDF.
+      onclick: () => { dlg.close(); window.open(`/api/boards/${id}/export.html?print=1`, '_blank'); },
+    }, t('exportPdf')),
+  ]);
+}
+
+async function exportMarkdown() {
   try {
     const md = await api('GET', `/api/boards/${S.board.id}/export.md?lang=${getLang()}`);
     const a = h('a', { href: URL.createObjectURL(new Blob([md], { type: 'text/markdown' })), download: `${S.board.title.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}.md` });

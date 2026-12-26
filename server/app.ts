@@ -74,12 +74,14 @@ const LABELS = {
     originality: 'Originalitet', feasibility: 'Genomförbarhet', impact: 'Effekt', unjudged: 'Ej bedömd',
     handset: 'satt för hand', guest: 'Gäst från tavlan', project: 'Claude Code-projekt',
     summary: 'Sammanfattning', strongest: 'Starkast', gaps: 'Luckor', next: 'Nästa steg', stale: 'Sammanfattningen är äldre än tavlan',
+    ranking: 'Rangordning', idea: 'Idé', score: 'Poäng', goal: 'Mål', medals: ['', 'Brons', 'Silver', 'Guld'],
   },
   en: {
     flow: 'Flow', ideas: 'ideas', exported: 'Exported', seed: 'Seed', source: 'Source', parents: 'Parents',
     originality: 'Originality', feasibility: 'Feasibility', impact: 'Impact', unjudged: 'Not judged',
     handset: 'set by hand', guest: 'Guest from board', project: 'Claude Code project',
     summary: 'Summary', strongest: 'Strongest', gaps: 'Gaps', next: 'Next steps', stale: 'The summary is older than the board',
+    ranking: 'Ranking', idea: 'Idea', score: 'Score', goal: 'Goal', medals: ['', 'Bronze', 'Silver', 'Gold'],
   },
 };
 const MEDAL_ICON = ['', '🥉 ', '🥈 ', '🥇 '];
@@ -128,6 +130,104 @@ export function boardMarkdown(board: Board, ideas: Idea[], edges: { from: number
     if (i.projectPath) out.push(`${L.project}: \`${i.projectPath}\``, '');
   }
   return out.join('\n');
+}
+
+/** Escape for HTML text and attribute values. Ideas are written by models and visitors. */
+export const esc = (v: unknown) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+const PRINT_CSS = `
+@page { size: A4; margin: 16mm 15mm; }
+* { box-sizing: border-box; }
+body { font: 10.5pt/1.45 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #1b1f24; margin: 0 auto; max-width: 180mm; }
+h1 { font-size: 20pt; margin: 0 0 4pt; }
+h2 { font-size: 13pt; margin: 18pt 0 6pt; border-bottom: 1px solid #d0d7de; padding-bottom: 3pt; break-after: avoid; }
+h2.details { break-before: page; margin-top: 0; }
+h3 { font-size: 11.5pt; margin: 0 0 3pt; }
+.goal { font-size: 11pt; color: #3d4752; margin: 6pt 0; padding-left: 8pt; border-left: 3px solid #8c959f; }
+.meta, .small { color: #57606a; font-size: 9pt; }
+table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+th, td { text-align: left; padding: 3pt 5pt; border-bottom: 1px solid #e5e8eb; vertical-align: top; }
+th { color: #57606a; font-weight: 600; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+.idea { break-inside: avoid; padding: 8pt 0; border-bottom: 1px solid #e5e8eb; }
+.medal { display: inline-block; font-size: 8pt; font-weight: 700; padding: 1pt 5pt; border-radius: 8pt; margin-right: 4pt; vertical-align: 1pt; }
+.m1 { background: #f1dcc7; color: #6b3d12; } .m2 { background: #e3e6ea; color: #3b434b; } .m3 { background: #f6e3a1; color: #6a5100; }
+.sum { float: right; font-weight: 700; }
+.reason { color: #3d4752; margin: 3pt 0; }
+.kw { display: inline-block; font-size: 8pt; background: #eef1f4; border-radius: 3pt; padding: 0 4pt; margin: 0 3pt 2pt 0; }
+ul { margin: 2pt 0 6pt; padding-left: 14pt; }
+@media screen { body { padding: 24px; } }
+`;
+
+/** The board as a printable HTML page; the browser saves it as PDF. Every value is escaped. */
+export function boardHtml(board: Board, ideas: Idea[], edges: { from: number; to: number }[], lang: 'sv' | 'en', print = false) {
+  const L = LABELS[lang];
+  const byId = new Map(ideas.map((i) => [i.id, i]));
+  const parents = new Map<number, Idea[]>();
+  for (const e of edges) {
+    const p = byId.get(e.from);
+    if (!p) continue;
+    if (!parents.has(e.to)) parents.set(e.to, []);
+    parents.get(e.to)!.push(p);
+  }
+  const sorted = [...ideas].sort((a, b) => (fitness(b) ?? -1) - (fitness(a) ?? -1) || a.id - b.id);
+  const badge = (m: number | null) => (m ? `<span class="medal m${m}">${esc(L.medals[m])}</span>` : '');
+  const list = (title: string, xs: string[]) => (xs.length ? `<p><strong>${esc(title)}</strong></p><ul>${xs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
+  const date = new Date().toISOString().slice(0, 10);
+
+  const out: string[] = [];
+  out.push(`<h1>${esc(board.title)}</h1>`);
+  if (board.goal) out.push(`<p class="goal">${esc(board.goal)}</p>`);
+  out.push(`<p class="meta">${esc(L.flow)}: ${esc(board.config.flowName)} · ${ideas.length} ${esc(L.ideas)} · ${esc(L.exported)} ${date}</p>`);
+
+  const s = board.summary;
+  if (s) {
+    out.push(`<h2>${esc(L.summary)}</h2>`, `<p>${esc(s.headline)}</p>`);
+    for (const t of s.themes) out.push(`<p><strong>${esc(t.name)}.</strong> ${esc(t.insight)}</p>`);
+    out.push(list(L.strongest, s.strongest.map((x) => `${x.title}: ${x.why}`)), list(L.gaps, s.gaps), list(L.next, s.nextSteps));
+    if (s.ideaCount !== ideas.length) out.push(`<p class="small"><em>${esc(L.stale)} (${s.ideaCount} → ${ideas.length} ${esc(L.ideas)})</em></p>`);
+  }
+
+  const ranked = sorted.filter((i) => fitness(i) != null);
+  if (ranked.length) {
+    out.push(`<h2>${esc(L.ranking)}</h2><table><thead><tr><th class="num">#</th><th>${esc(L.idea)}</th><th></th><th class="num">${esc(L.score)}</th></tr></thead><tbody>`);
+    ranked.forEach((i, n) => {
+      const sum = scoreSum(i);
+      out.push(`<tr><td class="num">${n + 1}</td><td>${esc(i.title)}</td><td>${badge(medal(i))}</td><td class="num">${sum != null ? `${sum}/15` : ''}</td></tr>`);
+    });
+    out.push('</tbody></table>');
+  }
+
+  out.push(`<h2${ranked.length ? ' class="details"' : ''}>${ideas.length} ${esc(L.ideas)}</h2>`);
+  for (const i of sorted) {
+    const sum = scoreSum(i);
+    const ps = parents.get(i.id);
+    const origin = ps?.length
+      ? `${esc(L.parents)}: ${ps.map((p) => esc(p.title)).join(' × ')}`
+      : i.kind === 'guest' ? `${esc(L.guest)} ${esc(i.originBoardTitle ?? '?')}`
+      : i.sourceUrl ? `${esc(L.seed)} · ${esc(L.source)}: ${esc(i.sourceUrl)}`
+      : esc(L.seed);
+    out.push(
+      `<section class="idea">`,
+      `<h3>${badge(medal(i))}${esc(i.title)}${sum != null ? `<span class="sum">${sum}/15</span>` : ''}</h3>`,
+      i.pitch ? `<p>${esc(i.pitch)}</p>` : '',
+      sum != null
+        ? `<p class="reason"><em>${esc(L.originality)} ${i.originality} · ${esc(L.feasibility)} ${i.feasibility} · ${esc(L.impact)} ${i.impact}.</em> ${esc(i.reason ?? '')}</p>`
+        : i.medalOverride == null ? `<p class="small"><em>${esc(L.unjudged)}</em></p>` : '',
+      i.medalOverride != null ? `<p class="small"><em>${esc(L.medals[i.medalOverride] || '–')} · ${esc(L.handset)}</em></p>` : '',
+      i.keywords.length ? `<p>${i.keywords.map((k) => `<span class="kw">${esc(k)}</span>`).join('')}</p>` : '',
+      `<p class="small">${origin}${i.projectPath ? ` · ${esc(L.project)}: ${esc(i.projectPath)}` : ''}</p>`,
+      `</section>`,
+    );
+  }
+
+  return `<!DOCTYPE html>
+<html lang="${lang}"><head><meta charset="utf-8"><title>${esc(board.title)}</title><style>${PRINT_CSS}</style></head>
+<body>
+${out.filter(Boolean).join('\n')}
+${print ? '<script>addEventListener("load", () => print());</script>' : ''}
+</body></html>`;
 }
 
 const REPORT_LABELS = {
@@ -202,7 +302,7 @@ export function createHandler({ repo, engine, autopilot, runtime, publicDir, cha
     return {
       settingsReceived: runtime.received(),
       providers: (Object.keys(PROVIDERS) as ProviderId[]).map((id) => ({
-        id, label: PROVIDERS[id].label, local: !!PROVIDERS[id].local, needsKey: PROVIDERS[id].needsKey,
+        id, label: PROVIDERS[id].label, local: !!PROVIDERS[id].local, account: !!PROVIDERS[id].account, needsKey: PROVIDERS[id].needsKey,
         search: !!PROVIDERS[id].search, note: PROVIDERS[id].note ?? null, keySource: keySource(s, id),
         baseUrl: s.baseUrls[id] ?? null,
       })),
@@ -226,7 +326,7 @@ export function createHandler({ repo, engine, autopilot, runtime, publicDir, cha
       return providerStatus();
     }],
     ['GET', /^\/api\/providers$/, () => providerStatus()],
-    ['POST', /^\/api\/providers\/([a-z]+)\/models$/, async ([id]) => {
+    ['POST', /^\/api\/providers\/([a-z-]+)\/models$/, async ([id]) => {
       if (!(id in PROVIDERS)) throw new AppError(404, 'not_found', 'Unknown provider');
       try {
         return { models: await listModels(runtime.get(), id as ProviderId, chatgpt) };
@@ -283,6 +383,14 @@ export function createHandler({ repo, engine, autopilot, runtime, publicDir, cha
       if (!board) throw new AppError(404, 'not_found', 'Board not found');
       const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'sv';
       return { __raw: boardMarkdown(board, repo.listIdeas(board.id), repo.listEdges(board.id), lang), type: 'text/markdown; charset=utf-8' };
+    }],
+    ['GET', /^\/api\/boards\/(\d+)\/export\.html$/, ([id], _b, url) => {
+      const board = repo.getBoard(+id);
+      if (!board) throw new AppError(404, 'not_found', 'Board not found');
+      const l = url.searchParams.get('lang');
+      const lang = l === 'en' || l === 'sv' ? l : board.config.lang; // the board's own language by default
+      const html = boardHtml(board, repo.listIdeas(board.id), repo.listEdges(board.id), lang, url.searchParams.get('print') === '1');
+      return { __raw: html, type: 'text/html; charset=utf-8' };
     }],
     ['POST', /^\/api\/boards\/(\d+)\/summary$/, ([id]) => engine.summarize(+id)],
 
