@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { generateKeyPair, exportJWK, createLocalJWKSet, SignJWT } from 'jose';
 import { ChatGPT, identityVerifier } from '../server/chatgpt.ts';
 import { makeChat, mergeAppSettings, DEFAULT_APP_SETTINGS } from '../server/providers.ts';
@@ -19,13 +20,14 @@ function fixture(accounts: Account[] = []) {
   let handler = async (_url: string, _options: RequestInit) => tokenReply();
   let clock = now;
   let identity = { subject: 'one', email: 'same@example.test' };
+  let verifyIdentity = async () => identity;
   const app = new ChatGPT({ load: () => structuredClone(persisted), save: d => { persisted = structuredClone(d); }, close() {} }, {
     now: () => clock,
     fetcher: (async (url: any, options: RequestInit) => { seen.push({ url: String(url), options }); assert.equal(options.redirect, 'error'); return handler(String(url), options); }) as typeof fetch,
-    verify: async () => identity,
+    verify: () => verifyIdentity(),
   });
   return { app, seen, persisted: () => persisted, advance: (ms: number) => { clock += ms; }, identity: (id: string) => { identity = { ...identity, subject: id }; },
-    respond: (fn: typeof handler) => { handler = fn; } };
+    respond: (fn: typeof handler) => { handler = fn; }, verify: (fn: typeof verifyIdentity) => { verifyIdentity = fn; } };
 }
 function begin(app: ChatGPT, accountId?: string, consent = false) {
   const start = app.begin('http://127.0.0.1:8300', accountId, consent);
@@ -336,13 +338,50 @@ test('signout persists disconnection before discovery completes, including resta
 
 test('signout revokes a racing refresh replacement without persisting it', async () => {
   const f = fixture([{ ...savedAccount(), expiresAt: now }]);
-  let resolve!: (r: Response) => void;
-  f.respond(async url => url.endsWith('/token') ? new Promise(r => { resolve = r; })
+  // The server has rotated before answering; honor cancellation like real fetch.
+  f.respond(async (url, options) => url.endsWith('/token') ? delay(25, tokenReply(), { signal: options.signal ?? undefined })
     : url.endsWith('openid-configuration') ? reply({ issuer: 'https://auth.openai.com', revocation_endpoint: 'https://auth.openai.com/revoke' }) : new Response(''));
   const models = f.app.models();
   const signout = f.app.signOut('one');
   assert.equal(f.persisted().accounts[0].refreshToken, undefined);
-  resolve(tokenReply());
+  await assert.rejects(models, { code: 'stale_session' });
+  assert.deepEqual(await signout, { revoked: true });
+  assert.equal((f.seen.at(-1)!.options.body as URLSearchParams).get('token'), 'refresh-new');
+  assert.equal(f.persisted().accounts[0].refreshToken, undefined);
+});
+
+test('switching accounts preserves an already-rotated refresh even when fetch honors abort', async () => {
+  const f = fixture([{ ...savedAccount(), expiresAt: now }, savedAccount('two')]);
+  let rotated = false;
+  f.respond(async (url, options) => {
+    if (!url.endsWith('/token')) return reply({ models: [] });
+    if (rotated) return reply({ error: 'refresh_token_reused' }, 400);
+    rotated = true;
+    return delay(25, tokenReply({ id_token: undefined }), { signal: options.signal ?? undefined });
+  });
+  const models = f.app.models();
+  assert.equal(rotated, true);
+  f.app.select('two');
+  await assert.rejects(models, { code: 'stale_session' });
+  assert.equal(f.persisted().accounts[0].refreshToken, 'refresh-new');
+  f.app.select('one');
+  await f.app.models();
+  assert.equal(f.seen.filter(r => r.url.endsWith('/token')).length, 1);
+  assert.equal(f.persisted().accounts[0].accessToken, 'access-new');
+});
+
+test('sign-out during refresh identity verification still revokes the rotated token', async () => {
+  const f = fixture([{ ...savedAccount(), expiresAt: now }]);
+  let finish!: () => void;
+  let started!: () => void;
+  const verifying = new Promise<void>(r => { started = r; });
+  f.verify(async () => { started(); await new Promise<void>(r => { finish = r; }); return { subject: 'one', email: 'same@example.test' }; });
+  f.respond(async url => url.endsWith('/token') ? tokenReply()
+    : url.endsWith('openid-configuration') ? reply({ issuer: 'https://auth.openai.com', revocation_endpoint: 'https://auth.openai.com/revoke' }) : new Response(''));
+  const models = f.app.models();
+  await verifying;
+  const signout = f.app.signOut('one');
+  finish();
   await assert.rejects(models, { code: 'stale_session' });
   assert.deepEqual(await signout, { revoked: true });
   assert.equal((f.seen.at(-1)!.options.body as URLSearchParams).get('token'), 'refresh-new');

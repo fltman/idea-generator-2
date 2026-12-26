@@ -62,35 +62,36 @@ test('actual server starts with an unavailable ChatGPT store without opening it'
   }
 });
 
-test('crashed PID lock recovers, while a live holder and simultaneous contenders remain exclusive', { timeout: 10000 }, async () => {
+test('crashed SQLite lock recovers, while a live holder and simultaneous contenders remain exclusive', { timeout: 10000 }, async () => {
   const directory = mkdtempSync(join(tmpdir(), 'ideagen-review-lock-'));
   const children: ChildProcess[] = [];
   try {
     const first = lockChild(directory); children.push(first.child); assert.equal(await first.ready, 'locked');
     assert.throws(() => fileStore(directory), /locked/);
-    await stop(first.child, true); assert.ok(existsSync(join(directory, 'lock')));
+    await stop(first.child, true); assert.ok(existsSync(join(directory, 'lock.sqlite')));
     const a = lockChild(directory), b = lockChild(directory); children.push(a.child, b.child);
     const results = await Promise.all([a.ready, b.ready]); assert.deepEqual([...results].sort(), ['busy', 'locked']);
     const holder = results[0] === 'locked' ? a.child : b.child;
-    assert.equal(readFileSync(join(directory, 'lock'), 'utf8'), String(holder.pid));
     assert.throws(() => fileStore(directory), /locked/);
     await stop(holder); assert.equal(existsSync(join(directory, 'lock')), false);
     const reopened = fileStore(directory); reopened.close(); reopened.close();
   } finally { for (const child of children) await stop(child, true); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('legacy live and unknown PID locks are never replaced', () => {
+test('unrelated PID markers cannot prevent SQLite-guarded credential storage reopening', () => {
   const directory = mkdtempSync(join(tmpdir(), 'ideagen-review-legacy-'));
   try {
-    for (const owner of [String(process.pid), 'incomplete-pid']) {
+    for (const owner of [String(process.pid), '1', 'incomplete-pid']) {
       writeFileSync(join(directory, 'lock'), owner, { mode: 0o600 });
+      const s = fileStore(directory); s.save(s.load());
       assert.throws(() => fileStore(directory), /locked/);
+      s.close();
       assert.equal(readFileSync(join(directory, 'lock'), 'utf8'), owner);
     }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-async function fixture() {
+async function fixture(enabled = true) {
   const repo = openDb(':memory:'); let settings: AppSettings = structuredClone(DEFAULT_APP_SETTINGS);
   let opens = 0, calls = 0, limit = false;
   const chatgpt = new ChatGPT(() => {
@@ -105,10 +106,10 @@ async function fixture() {
     return new Response(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join(''), { headers: { 'Content-Type': 'text/event-stream' } });
   }) as typeof fetch });
   const runtime = { get: () => settings, set: (s: AppSettings) => { settings = s; }, received: () => true };
-  const provider = makeChat(runtime.get, chatgpt);
+  const provider = makeChat(runtime.get, enabled ? chatgpt : undefined);
   const engine = createEngine({ repo, chat: r => r.model.startsWith('chatgpt:') ? provider(r) : Promise.resolve({ value: { originality: 1, feasibility: 1, impact: 1, reason: 'mock', keywords: [] }, costUsd: 0 }), settings: runtime.get });
   const autopilot = createAutopilot({ repo, engine, settings: runtime.get });
-  const handler = createHandler({ repo, engine, autopilot, runtime, chatgpt, allowedHosts: ['lan.example'], publicDir: join(import.meta.dirname, '..', 'public') });
+  const handler = createHandler({ repo, engine, autopilot, runtime, chatgpt: enabled ? chatgpt : undefined, allowedHosts: ['lan.example'], publicDir: join(import.meta.dirname, '..', 'public') });
   // Mock peer addresses to exercise LAN vs loopback policy without external traffic.
   const server = createServer((req, res) => { Object.defineProperty(req.socket, 'remoteAddress', { value: req.headers['x-fixture-peer'] ?? '127.0.0.1', configurable: true }); void handler(req, res); });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
@@ -117,7 +118,7 @@ async function fixture() {
     const all: Record<string, string | undefined> = { Host: `127.0.0.1:${port}`, ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }), ...headers };
     const req = httpRequest({ hostname: '127.0.0.1', port, path, method, headers: Object.fromEntries(Object.entries(all).filter(([,v]) => v !== undefined)), agent: false }, res => {
       let text = ''; res.setEncoding('utf8'); res.on('data', chunk => { text += chunk; }); res.on('end', () => { let data; try { data = JSON.parse(text); } catch { data = text; } resolve({ status: res.statusCode!, body: data }); });
-    }); req.on('error', reject); req.end(method === 'GET' ? undefined : JSON.stringify(body));
+    }); req.on('error', reject); req.end(method === 'GET' || body === null ? undefined : JSON.stringify(body));
   });
   return { repo, engine, autopilot, chatgpt, runtime, request, port, opens: () => opens, calls: () => calls, limit: () => { limit = true; }, close: async () => { await engine.idle(); chatgpt.close(); await new Promise<void>(r => server.close(() => r())); repo.close(); } };
 }
@@ -186,5 +187,33 @@ test('ChatGPT-only autopilot bypasses dollar caps while mixed paid roles retain 
     f.repo.updateBoard(b.id, { config: { models: { combine: 'openrouter:mock' } } });
     const after = f.calls(); await f.autopilot.tick(); await new Promise(r => setImmediate(r));
     assert.equal(f.autopilot.status(b.id).state, 'global_budget'); assert.equal(f.calls(), after);
+  } finally { await f.close(); }
+});
+
+test('LAN writes and model recovery work when OAuth is disabled, even with configured ChatGPT roles', async () => {
+  const f = await fixture(false);
+  const lan = { Host: `lan.example:${f.port}`, Origin: `http://lan.example:${f.port}`, 'x-fixture-peer': '192.0.2.10' };
+  const models = { models: { expand: 'chatgpt:mock' } };
+  try {
+    assert.equal((await f.request('PUT', '/api/runtime-settings', models)).status, 200);
+    const board = await f.request('POST', '/api/boards', { title: 'LAN board', config: models }, lan);
+    assert.equal(board.status, 200);
+    assert.equal((await f.request('PUT', '/api/runtime-settings', { models: { expand: 'ollama:mock' } }, lan)).status, 200);
+    assert.equal((await f.request('PATCH', '/api/boards/1', { config: { models: { expand: 'ollama:mock' } } }, lan)).status, 200);
+    for (const [method, path] of [['GET','/api/chatgpt/status'],['POST','/api/chatgpt/start'],['POST','/api/providers/chatgpt/models']]) {
+      assert.equal((await f.request(method, path, {}, lan)).status, 403);
+    }
+    assert.equal((await f.request('POST', '/api/boards', {}, { ...lan, Origin: 'https://foreign.example' })).status, 403);
+    assert.equal(f.opens(), 0); assert.equal(f.calls(), 0);
+  } finally { await f.close(); }
+});
+
+test('bodyless POST works without Content-Type, but Origin and nonempty MIME checks remain', async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.request('POST', '/api/boards', null, { 'Content-Type': undefined })).status, 200);
+    assert.equal((await f.request('POST', '/api/chatgpt/welcome', null, { 'Content-Type': undefined })).status, 200);
+    assert.equal((await f.request('POST', '/api/boards', null, { 'Content-Type': undefined, Origin: 'https://foreign.example' })).status, 403);
+    assert.equal((await f.request('POST', '/api/boards', {}, { 'Content-Type': undefined })).status, 415);
   } finally { await f.close(); }
 });

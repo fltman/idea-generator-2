@@ -45,12 +45,11 @@ const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice
 const daysOf = (url: URL) => Math.min(365, Math.max(1, Number(url.searchParams.get('days')) || 30));
 
 async function readJson(req: IncomingMessage): Promise<any> {
-  if (req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
-    throw new AppError(415, 'unsupported_media_type', 'Content-Type must be application/json');
-  }
+  const isJson = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() === 'application/json';
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const c of req) {
+    if (c.length && !isJson) throw new AppError(415, 'unsupported_media_type', 'Content-Type must be application/json');
     size += c.length;
     if (size > 1_000_000) throw new AppError(413, 'too_large', 'Request body too large');
     chunks.push(c);
@@ -215,7 +214,7 @@ export function createHandler({ repo, engine, autopilot, runtime, publicDir, cha
   const usesChatGPT = (models: unknown) => !!models && typeof models === 'object' &&
     Object.values(models).some(m => typeof m === 'string' && m.startsWith('chatgpt:'));
   // Writes can schedule background judging/autopilot or change its inputs. Once
-  // ChatGPT is selected anywhere, LAN writes must not influence that workload.
+  // ChatGPT is enabled and selected anywhere, LAN writes must not influence that workload.
   // This uses configuration only, never opens or inspects the credential store.
   const chatgptConfigured = () => usesChatGPT(runtime.get().models) || repo.listBoards().some(b => usesChatGPT(b.config.models));
 
@@ -410,14 +409,14 @@ export function createHandler({ repo, engine, autopilot, runtime, publicDir, cha
         return await serveStatic(url.pathname, res);
       }
       if (url.pathname === '/api/providers/chatgpt/models') requireLocal();
-      if (!['GET', 'HEAD'].includes(req.method ?? '') && chatgptConfigured()) requireLocal();
+      if (chatgpt && !['GET', 'HEAD'].includes(req.method ?? '') && chatgptConfigured()) requireLocal();
       const ev = url.pathname.match(/^\/api\/boards\/(\d+)\/events$/);
       if (ev && req.method === 'GET') return events(+ev[1], req, res);
       for (const [method, re, fn] of routes) {
         const m = url.pathname.match(re);
         if (!m || method !== req.method) continue;
         const body = method === 'GET' || method === 'DELETE' ? {} : await readJson(req);
-        if (usesChatGPT(body?.models) || usesChatGPT(body?.config?.models)) requireLocal();
+        if (chatgpt && (usesChatGPT(body?.models) || usesChatGPT(body?.config?.models))) requireLocal();
         const out: any = await fn(m.slice(1), body, url);
         if (out?.__raw !== undefined) return send(res, 200, out.__raw, out.type);
         return send(res, 200, out);

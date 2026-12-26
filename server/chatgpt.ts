@@ -193,13 +193,18 @@ export class ChatGPT {
       try {
         if (!account.refreshToken || (account.refreshExpiresAt ?? 0) <= this.now()) return fail('refresh_token_expired', 'Sign in to ChatGPT again.');
         const old = account.refreshToken;
-        const data = await this.token({ grant_type: 'refresh_token', client_id: account.clientId, refresh_token: old, resource: RESOURCE });
+        // Rotation belongs to this account, not to the currently selected request.
+        // A switch or sign-out must not discard a replacement already issued.
+        const data = await this.token({ grant_type: 'refresh_token', client_id: account.clientId, refresh_token: old, resource: RESOURCE }, AbortSignal.timeout(120_000));
         const signingOut = this.signingOut.get(account.id);
         if (signingOut) { signingOut.refreshToken = data.refresh_token; return; }
         if (data.id_token) {
           const identity = await this.verify(data.id_token, account.clientId);
           if (identity.subject !== account.subject) return fail('account_mismatch', 'ChatGPT returned a different account.');
         }
+        // Sign-out can also begin while the refreshed identity is being verified.
+        const lateSignOut = this.signingOut.get(account.id);
+        if (lateSignOut) { lateSignOut.refreshToken = data.refresh_token; return; }
         if (account.refreshToken !== old || !this.data.accounts.includes(account)) return fail('stale_session', 'ChatGPT session changed. Try again.');
         Object.assign(account, this.tokens(data, account.scopes), data.id_token ? { idToken: data.id_token } : {});
         this.save();
