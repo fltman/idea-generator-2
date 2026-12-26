@@ -12,7 +12,8 @@ import { createHandler } from '../server/app.ts';
 import { openDb } from '../server/db.ts';
 import { createEngine } from '../server/engine.ts';
 import { createAutopilot } from '../server/autopilot.ts';
-import { DEFAULT_APP_SETTINGS, makeChat, type AppSettings } from '../server/providers.ts';
+import { DEFAULT_APP_SETTINGS, makeChat, usesUsdBudget, PROVIDERS, type AppSettings } from '../server/providers.ts';
+import { PROVIDER_IDS } from '../public/js/settings.js';
 
 function lockChild(directory: string) {
   const child = fork(join(import.meta.dirname, 'fixtures/chatgpt-lock-child.ts'), [directory], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
@@ -216,4 +217,10 @@ test('bodyless POST works without Content-Type, but Origin and nonempty MIME che
     assert.equal((await f.request('POST', '/api/boards', null, { 'Content-Type': undefined, Origin: 'https://foreign.example' })).status, 403);
     assert.equal((await f.request('POST', '/api/boards', {}, { 'Content-Type': undefined })).status, 415);
   } finally { await f.close(); }
+});
+
+test('both account-based providers remain available and only ChatGPT bypasses dollar caps', () => {
+  assert.deepEqual([...PROVIDER_IDS].sort(), Object.keys(PROVIDERS).sort());
+  assert.equal(usesUsdBudget('chatgpt:mock'), false);
+  assert.equal(usesUsdBudget('claude-code:sonnet'), true);
 });
